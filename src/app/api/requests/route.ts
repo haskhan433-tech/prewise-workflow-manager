@@ -7,7 +7,7 @@ import { resolveActorFromHeaders } from '@/lib/users';
 export async function GET(request: NextRequest) {
   try {
     const search = request.nextUrl.searchParams;
-    const data = listRequests({
+    const data = await listRequests({
       status: search.get('status') ?? undefined,
       createdBy: search.get('createdBy') ?? undefined,
     });
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   try {
     const actor = resolveActorFromHeaders(request.headers);
     const body = await readJsonBody(request);
-    const created = createDraftRequest(actor, body);
+    const created = await createDraftRequest(actor, body);
     return NextResponse.json({ request: created }, { status: 201 });
   } catch (err) {
     return toErrorResponse(err);

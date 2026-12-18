@@ -44,6 +44,28 @@ export class InvalidTransitionError extends AppError {
   }
 }
 
+export class StorageUnavailableError extends AppError {
+  constructor() {
+    super(
+      503,
+      'STORAGE_UNAVAILABLE',
+      'The request store is temporarily unavailable. Please retry shortly.'
+    );
+  }
+}
+
+export class FeatureUnavailableError extends AppError {
+  constructor(message: string) {
+    super(503, 'FEATURE_UNAVAILABLE', message);
+  }
+}
+
+export class UpstreamServiceError extends AppError {
+  constructor(message: string) {
+    super(502, 'UPSTREAM_SERVICE_ERROR', message);
+  }
+}
+
 /**
  * Maps domain and validation errors cleanly to structured JSON HTTP responses.
  */

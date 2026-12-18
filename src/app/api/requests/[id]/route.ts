@@ -10,7 +10,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const record = getRequestById(id);
+    const record = await getRequestById(id);
     return NextResponse.json({ request: record }, { status: 200 });
   } catch (err) {
     return toErrorResponse(err);
@@ -25,7 +25,7 @@ export async function PATCH(
     const actor = resolveActorFromHeaders(request.headers);
     const { id } = await context.params;
     const body = await readJsonBody(request);
-    const updated = updateDraftRequest(id, actor, body);
+    const updated = await updateDraftRequest(id, actor, body);
     return NextResponse.json({ request: updated }, { status: 200 });
   } catch (err) {
     return toErrorResponse(err);

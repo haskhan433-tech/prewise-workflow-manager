@@ -9,12 +9,15 @@ import {
   FilePlus2,
   Filter,
   History,
+  LoaderCircle,
   Send,
+  Sparkles,
   ShieldAlert,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import type { RequestStatus, User, WorkflowRequest } from '@/lib/types';
+import type { ExtractedRequest } from '@/lib/extraction';
 
 interface ApiLogEntry {
   id: number;
@@ -48,10 +51,14 @@ export default function WorkflowConsole({
   initialUsers,
   initialRequests,
   initialCounts,
+  structuredExtractionEnabled,
+  storageMode,
 }: {
   initialUsers: readonly User[];
   initialRequests: WorkflowRequest[];
   initialCounts: Record<RequestStatus, number>;
+  structuredExtractionEnabled: boolean;
+  storageMode: string;
 }) {
   const [users] = useState<readonly User[]>(initialUsers);
   const [activeUserId, setActiveUserId] = useState<string>(initialUsers[0]?.id ?? 'creator-1');
@@ -62,6 +69,9 @@ export default function WorkflowConsole({
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [roughNotes, setRoughNotes] = useState('');
+  const [extracting, setExtracting] = useState(false);
+  const [extraction, setExtraction] = useState<ExtractedRequest | null>(null);
   const [editingDraft, setEditingDraft] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
@@ -147,6 +157,34 @@ export default function WorkflowConsole({
       await refreshRequests();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleExtract(e: React.FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    setExtraction(null);
+    setExtracting(true);
+    try {
+      const res = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: roughNotes }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: `${res.status}: ${data.error?.message ?? 'Extraction failed.'}` });
+        return;
+      }
+      const extracted = data.extracted as ExtractedRequest;
+      setTitle(extracted.title);
+      setDescription(extracted.description);
+      setExtraction(extracted);
+      setFeedback({ type: 'ok', text: 'Structured draft prepared. Review every field before creating it.' });
+    } catch {
+      setFeedback({ type: 'err', text: 'Could not reach the extraction service. You can still fill the form manually.' });
+    } finally {
+      setExtracting(false);
     }
   }
 
@@ -245,7 +283,7 @@ export default function WorkflowConsole({
             </h1>
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Backend-enforced RBAC and state machine across Draft, Submitted, Approved, Rejected, and Cancelled states.
+            Server-checked workflow rules for Draft, Submitted, Approved, Rejected, and Cancelled requests.
           </p>
         </div>
 
@@ -276,6 +314,16 @@ export default function WorkflowConsole({
           </span>
         </div>
       </header>
+
+      <div className="mb-6 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 px-4 py-3 text-xs leading-relaxed text-indigo-950">
+          <strong>Assessment demo identities:</strong> switching actors is for walkthroughs only; the sample app has no sign-in system. Do not enter real or confidential requests.
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
+          <strong>Storage:</strong> {storageMode} <span className="mx-2 text-slate-300">•</span>
+          <strong>AI intake:</strong> {structuredExtractionEnabled ? 'Gemini configured' : 'manual entry available'}
+        </div>
+      </div>
 
       {/* Alert Banner */}
       {feedback && (
@@ -333,6 +381,58 @@ export default function WorkflowConsole({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Column: Create Draft + Requests List */}
         <div className="space-y-6 lg:col-span-5">
+          <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-white via-white to-indigo-50/70 p-5 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <Sparkles className="h-4 w-4 text-indigo-600" /> Structured AI intake
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">Turn rough business notes into a reviewable request.</p>
+              </div>
+              <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${structuredExtractionEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                {structuredExtractionEnabled ? 'READY' : 'KEY REQUIRED'}
+              </span>
+            </div>
+            <form onSubmit={handleExtract} className="space-y-3">
+              <label htmlFor="rough-notes" className="block text-xs font-semibold text-slate-700">Paste unstructured notes</label>
+              <textarea
+                id="rough-notes"
+                rows={4}
+                value={roughNotes}
+                onChange={(e) => setRoughNotes(e.target.value)}
+                maxLength={5000}
+                placeholder="Example: Finance needs read-only access to weekly sales data before Monday. Keep production tables untouched and include the EU team."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-slate-500">
+                  {structuredExtractionEnabled ? 'Notes are sent to Google Gemini; remove personal or confidential data first.' : 'Add GEMINI_API_KEY on the server to enable extraction.'}
+                </span>
+                <button
+                  type="submit"
+                  disabled={!structuredExtractionEnabled || extracting || roughNotes.trim().length < 20}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {extracting ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {extracting ? 'Extracting…' : 'Extract fields'}
+                </button>
+              </div>
+            </form>
+            {extraction && (
+              <div className="mt-3 rounded-xl border border-indigo-100 bg-white p-3">
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <span className="rounded-full bg-indigo-50 px-2 py-1 font-semibold text-indigo-800">{extraction.category}</span>
+                  <span className="rounded-full bg-slate-100 px-2 py-1 font-semibold text-slate-700">{extraction.priority} priority</span>
+                </div>
+                <p className="mt-2 text-xs font-semibold text-slate-700">Key facts detected</p>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-600">
+                  {extraction.keyFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}
+                </ul>
+                <p className="mt-2 text-[11px] text-slate-500">Title and description were copied into the form below. Review and edit before creating.</p>
+              </div>
+            )}
+          </section>
+
           {/* Create Form */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
@@ -485,7 +585,7 @@ export default function WorkflowConsole({
                   <p className="text-sm leading-relaxed text-slate-700">
                     {selectedRequest.description}
                   </p>
-                  {selectedRequest.status === 'Draft' && activeUser.role === 'Creator' && (
+                  {selectedRequest.status === 'Draft' && activeUser.role === 'Creator' && activeUser.id === selectedRequest.createdBy && (
                     <button
                       type="button"
                       onClick={() => setEditingDraft(true)}
@@ -543,7 +643,7 @@ export default function WorkflowConsole({
                     </>
                   )}
 
-                  {activeUser.role === 'Creator' &&
+                  {activeUser.role === 'Creator' && activeUser.id === selectedRequest.createdBy &&
                     (selectedRequest.status === 'Draft' || selectedRequest.status === 'Submitted') && (
                       <button
                         type="button"

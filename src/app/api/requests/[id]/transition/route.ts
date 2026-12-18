@@ -12,7 +12,7 @@ export async function POST(
     const actor = resolveActorFromHeaders(request.headers);
     const { id } = await context.params;
     const body = await readJsonBody(request);
-    const updated = transitionRequestStatus(id, actor, body);
+    const updated = await transitionRequestStatus(id, actor, body);
     return NextResponse.json({ request: updated }, { status: 200 });
   } catch (err) {
     return toErrorResponse(err);

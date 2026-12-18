@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Prewise Request Workflow Manager',
+  title: 'Prewise | Request Workflow Desk',
   description:
-    'Role-based approval workflow platform enforcing Draft, Submitted, Approved, Rejected, and Cancelled transitions.',
+    'Request approval workflow demo with server-validated transitions, structured AI intake, and an audit trail.',
 };
 
 export default function RootLayout({

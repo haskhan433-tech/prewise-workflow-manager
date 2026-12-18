@@ -1,54 +1,86 @@
-# Prewise Request Approval Workflow Manager
+# Prewise Request Workflow Manager
 
-Full-stack role-based request approval application built with **Next.js (App Router)**, **TypeScript**, **Zod**, and **Tailwind CSS** to satisfy every requirement in `Full_Stack_Assignment_PRD.docx`.
+A full-stack workflow demo for creating, submitting, reviewing, and tracking business requests. Built with Next.js App Router, TypeScript, Zod, and Tailwind CSS.
 
-## Architecture & Separation of Concerns
+## What it demonstrates
 
-- **`src/lib/types.ts`**: Shared TypeScript domain interfaces (`User`, `WorkflowRequest`, `Role`, `RequestStatus`).
-- **`src/lib/workflow.ts`**: Centralized state machine (`validateStatusTransition`, `getPermittedActionsForRole`, `getAllowedTargets`) that owns both allowed state edges and required actor roles (`Creator` vs `Reviewer`).
-- **`src/lib/schemas.ts`**: Strict Zod `.strict()` payload schemas rejecting missing fields, short inputs, unknown fields, and unauthorized status overrides at creation time.
-- **`src/lib/users.ts`**: Server-side user registry (`creator-1`, `creator-2`, `reviewer-1`) resolving `x-user-id` headers and rejecting role spoofing (`401 Unauthorized`).
-- **`src/lib/store.ts`**: Zero-infrastructure repository backed by `globalThis` singleton in-memory storage, pre-seeded with realistic requests across workflow states.
-- **`src/lib/requestService.ts`**: Business logic layer enforcing RBAC, draft editing rules, workflow transitions, and immutable audit history records.
-- **`src/app/api/**`**: Thin App Router API handlers (`GET/POST /api/requests`, `GET/PATCH /api/requests/[id]`, `POST /api/requests/[id]/transition`, `GET /api/users`, `GET /api/health`) returning structured HTTP `200`, `201`, `400`, `401`, `403`, `404`, and `409` responses.
-- **`src/components/WorkflowConsole.tsx`**: Responsive UI with role switcher, status filtering, draft creation & inline editing, transition actions, audit timeline, and a Live Backend API Inspection Log to prove guardrail enforcement directly in the browser.
+- Creator and Reviewer actions with a centralized backend transition table.
+- Server-side input validation and structured `400`, `401`, `403`, `404`, `409`, `502`, and `503` errors.
+- Ownership checks: Creators can edit or cancel only their own requests; reviewers can approve or reject submitted requests.
+- A status history with actor, role, timestamp, and optional decision note.
+- Optional Supabase/PostgreSQL persistence. Without database credentials, it runs locally with seeded in-memory demo data.
+- Optional Gemini structured extraction for turning rough notes into a validated request draft. Extraction is a helper; the user reviews and edits the fields before creating a request.
+- Responsive dashboard, status filters, sample personas, and visible API actions for a walkthrough.
 
-## Status Workflow Rules
-
-| From | Target | Allowed Role | Behavior |
-| :--- | :--- | :--- | :--- |
-| `Draft` | `Submitted` | `Creator` | Moves request to pending review |
-| `Draft` | `Cancelled` | `Creator` | Cancels draft before submission |
-| `Submitted` | `Approved` | `Reviewer` | Approves submitted request (terminal) |
-| `Submitted` | `Rejected` | `Reviewer` | Rejects submitted request (terminal) |
-| `Submitted` | `Cancelled` | `Creator` | Withdraws request prior to approval |
-
-`Approved`, `Rejected`, and `Cancelled` are terminal states. Attempting to cancel an `Approved` request returns HTTP `409 Conflict` (`INVALID_TRANSITION`). Attempting a cross-role action (such as `Creator` approving or `Reviewer` creating/cancelling) returns HTTP `403 Forbidden`.
-
-## Local Setup
+## Run locally
 
 ```bash
 npm install
-npm test
-npm run typecheck
-npm run build
-npm start
+npm run dev
 ```
 
-Open `http://localhost:3000`. No external database or environment variables are required to run locally.
+Open `http://localhost:3000`. The app starts in memory-demo mode without external services.
 
-## API Contract Quick Reference
+To use persistent storage, create a Supabase project, run [`supabase/schema.sql`](supabase/schema.sql) in its SQL Editor, and add the server-side values from `.env.example` to `.env.local`. Never expose the service-role key with a `NEXT_PUBLIC_` variable or commit it.
 
-Include `x-user-id` (`creator-1`, `creator-2`, or `reviewer-1`) on mutating endpoints:
+To enable extraction, set `GEMINI_API_KEY` on the server. `GEMINI_MODEL` is optional and defaults to `gemini-2.5-flash`. The extraction feature sends the notes to Google Gemini. Do not paste personal, confidential, or production data into this demo.
 
-- `GET /api/requests?status=Submitted`
-- `POST /api/requests` `{ "title": "...", "description": "..." }`
-- `PATCH /api/requests/:id` `{ "title": "..." }` (Creator, `Draft` only)
-- `POST /api/requests/:id/transition` `{ "targetStatus": "Submitted", "note": "..." }`
+## Environment variables
 
-## Assumptions & Design Decisions
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `SUPABASE_URL` | No | Supabase project URL; enables PostgreSQL persistence when used with the service-role key. |
+| `SUPABASE_SERVICE_ROLE_KEY` | No | Server-only key used by the API routes to access the `workflow_requests` table. |
+| `GEMINI_API_KEY` | No | Server-only Gemini API key for structured request extraction. |
+| `GEMINI_MODEL` | No | Gemini model name; defaults to `gemini-2.5-flash`. |
 
-1. **In-Memory Storage Without External Infrastructure:** Per PRD Sections 8 and 9, state uses a `globalThis`-pinned in-memory repository so reviewers can run `npm run dev` immediately without Postgres/Docker setup, while isolating persistence behind `requestStore` so swapping to Supabase/PostgreSQL requires touching only one module.
-2. **Server-Side Identity Resolution:** Demo RBAC uses `x-user-id` resolved against `DEMO_USERS` rather than trusting client-supplied role strings; claiming a mismatched `x-user-role` fails with `401 Unauthorized`.
-3. **Cancellation Before Approval:** `Draft` and `Submitted` requests can move to `Cancelled` by a `Creator`. Once a `Reviewer` marks a request `Approved` or `Rejected`, it becomes immutable to protect audit integrity.
-4. **Test Coverage:** Automated Vitest tests (`test/workflow.test.ts`) verify all four PRD User Stories, Zod input rejection, header spoofing, role permissions, invalid state transitions, and HTTP error classes.
+If the Supabase values are absent, the dashboard reports **In-memory demo** and state resets when the server restarts or scales. If the Gemini key is absent, users can still create requests manually and extraction is clearly disabled.
+
+## Workflow rules
+
+| From | To | Actor | Rule |
+| --- | --- | --- | --- |
+| Draft | Submitted | Creator | Submit own request for review |
+| Draft | Cancelled | Creator | Cancel own request before approval |
+| Submitted | Approved | Reviewer | Approve submitted request |
+| Submitted | Rejected | Reviewer | Reject submitted request |
+| Submitted | Cancelled | Creator | Withdraw own request before approval |
+
+Approved, Rejected, and Cancelled are terminal. Illegal transitions return `409 Conflict`; a valid transition attempted by the wrong role returns `403 Forbidden`.
+
+## API
+
+Mutating workflow endpoints accept `x-user-id: creator-1`, `creator-2`, or `reviewer-1` for the assessment demo:
+
+- `GET /api/health` reports the active storage and extraction configuration.
+- `GET /api/users` lists the sample personas.
+- `GET /api/requests?status=Submitted` retrieves and filters requests.
+- `POST /api/requests` creates a validated Draft.
+- `GET /api/requests/:id` retrieves one request.
+- `PATCH /api/requests/:id` edits a Creator's own Draft.
+- `POST /api/requests/:id/transition` validates a workflow transition.
+- `POST /api/extract` converts rough notes into schema-validated JSON using Gemini.
+
+### Demo identity limitation
+
+The actor selector and `x-user-id` header are assessment personas, **not real authentication**. Anyone who can reach the demo can select a sample identity, so this is not suitable for confidential data or production use. A production rollout would replace the demo registry with authenticated users and enforce role/ownership from verified server-side sessions.
+
+## Deployment
+
+This is a server-rendered Next.js app, so deploy it as a Node web service rather than a static export.
+
+For Render, connect the public GitHub repository as a Web Service and use:
+
+- Build command: `npm ci && npm run build`
+- Start command: `npm start`
+- Health check path: `/api/health`
+
+Set the Supabase and Gemini values in the host's environment settings if you want persistence and AI extraction. Keep all keys server-only. Free web services can sleep and in-memory demo data resets on restart; configure Supabase before relying on persistent request data.
+
+## Design decisions
+
+- The PRD allows an in-memory store and says local setup should not require extra infrastructure. The repository therefore has a memory fallback, while a Supabase REST adapter uses the same request shape when server credentials are configured.
+- Workflow transition rules are centralized in `src/lib/workflow.ts` and called from the service layer, not just hidden in the UI.
+- Gemini output is requested in JSON form and parsed again with Zod before it reaches the client. The client never receives the API key.
+- Demo personas make the role flows easy to show; they are explicitly documented as a simulation rather than authentication.
+- Generated request descriptions remain editable and are shown for human review before saving.

@@ -5,7 +5,7 @@ import {
   transitionRequestSchema,
   updateDraftSchema,
 } from './schemas';
-import { requestStore } from './store';
+import { requestRepository } from './repository';
 import { RequestStatus, User, WorkflowRequest } from './types';
 import { validateStatusTransition } from './workflow';
 
@@ -23,13 +23,13 @@ function parseZodOrThrow<T>(
 /**
  * Lists workflow requests with optional status and creator filters plus per-status summary counts.
  */
-export function listRequests(rawQuery: Record<string, string | undefined>) {
+export async function listRequests(rawQuery: Record<string, string | undefined>) {
   const query = parseZodOrThrow(listRequestsQuerySchema, {
     status: rawQuery.status || undefined,
     createdBy: rawQuery.createdBy || undefined,
   });
 
-  const all = requestStore.getAll();
+  const all = await requestRepository.getAll();
   const counts: Record<RequestStatus, number> = {
     Draft: 0,
     Submitted: 0,
@@ -54,8 +54,8 @@ export function listRequests(rawQuery: Record<string, string | undefined>) {
 /**
  * Retrieves a single workflow request or throws NotFoundError (404).
  */
-export function getRequestById(id: string): WorkflowRequest {
-  const found = requestStore.getById(id);
+export async function getRequestById(id: string): Promise<WorkflowRequest> {
+  const found = await requestRepository.getById(id);
   if (!found) {
     throw new NotFoundError(`Request "${id}" was not found.`);
   }
@@ -65,7 +65,7 @@ export function getRequestById(id: string): WorkflowRequest {
 /**
  * Creates a new request in Draft status. Enforces Creator-only access and Zod payload validation.
  */
-export function createDraftRequest(actor: User, rawBody: unknown): WorkflowRequest {
+export async function createDraftRequest(actor: User, rawBody: unknown): Promise<WorkflowRequest> {
   if (actor.role !== 'Creator') {
     throw new ForbiddenError(
       `Only users with role "Creator" can create draft requests (received "${actor.role}").`
@@ -75,7 +75,7 @@ export function createDraftRequest(actor: User, rawBody: unknown): WorkflowReque
   const input = parseZodOrThrow(createRequestSchema, rawBody);
   const now = new Date().toISOString();
   const record: WorkflowRequest = {
-    id: requestStore.nextId(),
+    id: requestRepository.nextId(),
     title: input.title,
     description: input.description,
     status: 'Draft',
@@ -96,22 +96,25 @@ export function createDraftRequest(actor: User, rawBody: unknown): WorkflowReque
     ],
   };
 
-  return requestStore.save(record);
+  return requestRepository.save(record);
 }
 
 /**
  * Updates title or description of an existing Draft request. Only Creator role is permitted.
  */
-export function updateDraftRequest(
+export async function updateDraftRequest(
   id: string,
   actor: User,
   rawBody: unknown
-): WorkflowRequest {
+): Promise<WorkflowRequest> {
   if (actor.role !== 'Creator') {
     throw new ForbiddenError('Only a Creator can edit draft request fields.');
   }
 
-  const existing = getRequestById(id);
+  const existing = await getRequestById(id);
+  if (existing.createdBy !== actor.id) {
+    throw new ForbiddenError('Creators can edit only their own draft requests.');
+  }
   if (existing.status !== 'Draft') {
     throw new ForbiddenError(
       `Only requests in "Draft" status can be edited (current status: "${existing.status}").`
@@ -126,19 +129,22 @@ export function updateDraftRequest(
     updatedAt: new Date().toISOString(),
   };
 
-  return requestStore.save(updated);
+  return requestRepository.save(updated);
 }
 
 /**
  * Transitions a request to a new workflow status via centralized role + state machine validation.
  */
-export function transitionRequestStatus(
+export async function transitionRequestStatus(
   id: string,
   actor: User,
   rawBody: unknown
-): WorkflowRequest {
+): Promise<WorkflowRequest> {
   const input = parseZodOrThrow(transitionRequestSchema, rawBody);
-  const existing = getRequestById(id);
+  const existing = await getRequestById(id);
+  if (input.targetStatus === 'Cancelled' && actor.role === 'Creator' && existing.createdBy !== actor.id) {
+    throw new ForbiddenError('Creators can cancel only their own requests.');
+  }
 
   validateStatusTransition({
     currentStatus: existing.status,
@@ -165,5 +171,5 @@ export function transitionRequestStatus(
     ],
   };
 
-  return requestStore.save(updated);
+  return requestRepository.save(updated);
 }

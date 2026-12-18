@@ -25,8 +25,8 @@ describe('Prewise Workflow Engine & Service Validation', () => {
     requestStore.resetForTests(false);
   });
 
-  it('US1: allows Creator to create a Draft request and rejects Reviewer or invalid inputs', () => {
-    const created = createDraftRequest(creator, {
+  it('US1: allows Creator to create a Draft request and rejects Reviewer or invalid inputs', async () => {
+    const created = await createDraftRequest(creator, {
       title: 'Deploy analytics pipeline',
       description: 'Set up nightly ETL job syncing read-only metrics safely.',
     });
@@ -34,37 +34,33 @@ describe('Prewise Workflow Engine & Service Validation', () => {
     expect(created.createdBy).toBe('creator-1');
     expect(created.history).toHaveLength(1);
 
-    expect(() =>
+    await expect(
       createDraftRequest(reviewer, {
         title: 'Reviewer draft attempt',
         description: 'Reviewers must not be permitted to create drafts.',
       })
-    ).toThrow(ForbiddenError);
+    ).rejects.toThrow(ForbiddenError);
 
-    expect(() =>
-      createDraftRequest(creator, { title: 'Hi', description: 'short' })
-    ).toThrow(ValidationError);
+    await expect(createDraftRequest(creator, { title: 'Hi', description: 'short' })).rejects.toThrow(ValidationError);
 
-    expect(() =>
+    await expect(
       createDraftRequest(creator, {
         title: 'Valid title',
         description: 'Valid long description here.',
         status: 'Approved',
       })
-    ).toThrow(ValidationError);
+    ).rejects.toThrow(ValidationError);
   });
 
-  it('US2: allows Creator to submit Draft -> Submitted and blocks Reviewer submit', () => {
-    const draft = createDraftRequest(creator, {
+  it('US2: allows Creator to submit Draft -> Submitted and blocks Reviewer submit', async () => {
+    const draft = await createDraftRequest(creator, {
       title: 'Configure SSO callback',
       description: 'Register production redirect URLs cleanly with audit trail.',
     });
 
-    expect(() =>
-      transitionRequestStatus(draft.id, reviewer, { targetStatus: 'Submitted' })
-    ).toThrow(ForbiddenError);
+    await expect(transitionRequestStatus(draft.id, reviewer, { targetStatus: 'Submitted' })).rejects.toThrow(ForbiddenError);
 
-    const submitted = transitionRequestStatus(draft.id, creator, {
+    const submitted = await transitionRequestStatus(draft.id, creator, {
       targetStatus: 'Submitted',
       note: 'Ready for review',
     });
@@ -72,83 +68,75 @@ describe('Prewise Workflow Engine & Service Validation', () => {
     expect(submitted.history).toHaveLength(2);
   });
 
-  it('US3: allows only Reviewer to approve or reject Submitted requests, blocking Draft review', () => {
-    const draft = createDraftRequest(creator, {
+  it('US3: allows only Reviewer to approve or reject Submitted requests, blocking Draft review', async () => {
+    const draft = await createDraftRequest(creator, {
       title: 'Add audit retention policy',
       description: 'Retain workflow transition records for 365 days safely.',
     });
 
     // Cannot approve directly from Draft even as Reviewer
-    expect(() =>
-      transitionRequestStatus(draft.id, reviewer, { targetStatus: 'Approved' })
-    ).toThrow(InvalidTransitionError);
+    await expect(transitionRequestStatus(draft.id, reviewer, { targetStatus: 'Approved' })).rejects.toThrow(InvalidTransitionError);
 
-    transitionRequestStatus(draft.id, creator, { targetStatus: 'Submitted' });
+    await transitionRequestStatus(draft.id, creator, { targetStatus: 'Submitted' });
 
     // Creator cannot approve their own Submitted request
-    expect(() =>
-      transitionRequestStatus(draft.id, creator, { targetStatus: 'Approved' })
-    ).toThrow(ForbiddenError);
+    await expect(transitionRequestStatus(draft.id, creator, { targetStatus: 'Approved' })).rejects.toThrow(ForbiddenError);
 
-    const approved = transitionRequestStatus(draft.id, reviewer, {
+    const approved = await transitionRequestStatus(draft.id, reviewer, {
       targetStatus: 'Approved',
       note: 'Looks good',
     });
     expect(approved.status).toBe('Approved');
 
     // Second request can be rejected from Submitted by Reviewer
-    const second = createDraftRequest(creator, {
+    const second = await createDraftRequest(creator, {
       title: 'Bypass validation rule',
       description: 'Disable schema checks on staging ingestion endpoints.',
     });
-    transitionRequestStatus(second.id, creator, { targetStatus: 'Submitted' });
-    const rejected = transitionRequestStatus(second.id, reviewer, {
+    await transitionRequestStatus(second.id, creator, { targetStatus: 'Submitted' });
+    const rejected = await transitionRequestStatus(second.id, reviewer, {
       targetStatus: 'Rejected',
       note: 'Violates security policy',
     });
     expect(rejected.status).toBe('Rejected');
   });
 
-  it('US4: allows Creator to cancel Draft or Submitted requests, but blocks cancelling Approved', () => {
-    const rDraft = createDraftRequest(creator, {
+  it('US4: allows Creator to cancel Draft or Submitted requests, but blocks cancelling Approved', async () => {
+    const rDraft = await createDraftRequest(creator, {
       title: 'Draft to cancel',
       description: 'No longer required after roadmap update this week.',
     });
-    const c1 = transitionRequestStatus(rDraft.id, creator, {
+    const c1 = await transitionRequestStatus(rDraft.id, creator, {
       targetStatus: 'Cancelled',
     });
     expect(c1.status).toBe('Cancelled');
 
-    const rSub = createDraftRequest(creator, {
+    const rSub = await createDraftRequest(creator, {
       title: 'Submitted to cancel',
       description: 'Withdrawing submission before reviewer decision arrives.',
     });
-    transitionRequestStatus(rSub.id, creator, { targetStatus: 'Submitted' });
+    await transitionRequestStatus(rSub.id, creator, { targetStatus: 'Submitted' });
 
     // Reviewer cannot cancel
-    expect(() =>
-      transitionRequestStatus(rSub.id, reviewer, { targetStatus: 'Cancelled' })
-    ).toThrow(ForbiddenError);
+    await expect(transitionRequestStatus(rSub.id, reviewer, { targetStatus: 'Cancelled' })).rejects.toThrow(ForbiddenError);
 
-    const c2 = transitionRequestStatus(rSub.id, creator, {
+    const c2 = await transitionRequestStatus(rSub.id, creator, {
       targetStatus: 'Cancelled',
     });
     expect(c2.status).toBe('Cancelled');
 
     // Approved cannot move to Cancelled
-    const rApp = createDraftRequest(creator, {
+    const rApp = await createDraftRequest(creator, {
       title: 'Approved request',
       description: 'Already signed off by manager so must be immutable.',
     });
-    transitionRequestStatus(rApp.id, creator, { targetStatus: 'Submitted' });
-    transitionRequestStatus(rApp.id, reviewer, { targetStatus: 'Approved' });
+    await transitionRequestStatus(rApp.id, creator, { targetStatus: 'Submitted' });
+    await transitionRequestStatus(rApp.id, reviewer, { targetStatus: 'Approved' });
 
-    expect(() =>
-      transitionRequestStatus(rApp.id, creator, { targetStatus: 'Cancelled' })
-    ).toThrow(InvalidTransitionError);
+    await expect(transitionRequestStatus(rApp.id, creator, { targetStatus: 'Cancelled' })).rejects.toThrow(InvalidTransitionError);
   });
 
-  it('enforces header authentication, draft-only edits, filtering, and centralized validator', () => {
+  it('enforces header authentication, draft-only edits, filtering, and centralized validator', async () => {
     expect(() => resolveActorFromHeaders(new Headers())).toThrow(UnauthorizedError);
     expect(() =>
       resolveActorFromHeaders(new Headers({ 'x-user-id': 'creator-1', 'x-user-role': 'Reviewer' }))
@@ -162,20 +150,18 @@ describe('Prewise Workflow Engine & Service Validation', () => {
       })
     ).toThrow(InvalidTransitionError);
 
-    const r = createDraftRequest(creator, {
+    const r = await createDraftRequest(creator, {
       title: 'Initial draft title',
       description: 'Initial valid description before editing in draft.',
     });
-    const edited = updateDraftRequest(r.id, creator, { title: 'Updated draft title' });
+    const edited = await updateDraftRequest(r.id, creator, { title: 'Updated draft title' });
     expect(edited.title).toBe('Updated draft title');
 
-    transitionRequestStatus(r.id, creator, { targetStatus: 'Submitted' });
-    expect(() =>
-      updateDraftRequest(r.id, creator, { title: 'Blocked edit after submit' })
-    ).toThrow(ForbiddenError);
+    await transitionRequestStatus(r.id, creator, { targetStatus: 'Submitted' });
+    await expect(updateDraftRequest(r.id, creator, { title: 'Blocked edit after submit' })).rejects.toThrow(ForbiddenError);
 
-    expect(() => getRequestById('REQ-999999')).toThrow(NotFoundError);
-    const filtered = listRequests({ status: 'Submitted' });
+    await expect(getRequestById('REQ-999999')).rejects.toThrow(NotFoundError);
+    const filtered = await listRequests({ status: 'Submitted' });
     expect(filtered.requests).toHaveLength(1);
     expect(filtered.counts.Submitted).toBe(1);
   });
