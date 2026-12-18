@@ -51,7 +51,7 @@ function fromRow(row: RequestRow): WorkflowRequest {
 async function databaseRequest(path: string, init?: RequestInit): Promise<Response> {
   if (!supabaseUrl || !supabaseServiceKey) throw new StorageUnavailableError();
   try {
-    return await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+    const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
       ...init,
       cache: 'no-store',
       headers: {
@@ -61,7 +61,12 @@ async function databaseRequest(path: string, init?: RequestInit): Promise<Respon
         ...(init?.headers ?? {}),
       },
     });
+    if (!response.ok) {
+      console.error('Request storage operation failed', { status: response.status });
+    }
+    return response;
   } catch {
+    console.error('Request storage connection failed');
     throw new StorageUnavailableError();
   }
 }
