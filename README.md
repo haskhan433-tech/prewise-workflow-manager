@@ -8,7 +8,7 @@ A full-stack workflow demo for creating, submitting, reviewing, and tracking bus
 - Server-side input validation and structured `400`, `401`, `403`, `404`, `409`, `502`, and `503` errors.
 - Ownership checks: Creators can edit or cancel only their own requests; reviewers can approve or reject submitted requests.
 - A status history with actor, role, timestamp, and optional decision note.
-- Optional Supabase/PostgreSQL persistence. Without database credentials, it runs locally with seeded in-memory demo data.
+- Optional Supabase/PostgreSQL persistence. By default, it runs with seeded in-memory demo data.
 - Optional Gemini structured extraction for turning rough notes into a validated request draft. Extraction is a helper; the user reviews and edits the fields before creating a request.
 - Responsive dashboard, status filters, sample personas, and visible API actions for a walkthrough.
 
@@ -21,7 +21,7 @@ npm run dev
 
 Open `http://localhost:3000`. The app starts in memory-demo mode without external services.
 
-To use persistent storage, create a Supabase project, run [`supabase/schema.sql`](supabase/schema.sql) in its SQL Editor, and add the server-side values from `.env.example` to `.env.local`. Never expose the service-role key with a `NEXT_PUBLIC_` variable or commit it.
+To use persistent storage, create a Supabase project, run [`supabase/schema.sql`](supabase/schema.sql) in its SQL Editor, and configure `STORAGE_DRIVER=supabase` along with the server-side Supabase values from `.env.example`. Never expose the service-role key with a `NEXT_PUBLIC_` variable or commit it.
 
 To enable extraction, set `GEMINI_API_KEY` on the server. `GEMINI_MODEL` is optional and defaults to `gemini-2.5-flash`. The extraction feature sends the notes to Google Gemini. Do not paste personal, confidential, or production data into this demo.
 
@@ -29,12 +29,13 @@ To enable extraction, set `GEMINI_API_KEY` on the server. `GEMINI_MODEL` is opti
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
+| `STORAGE_DRIVER` | No | Defaults to memory; set to `supabase` to opt into persistence. |
 | `SUPABASE_URL` | No | Supabase project URL; enables PostgreSQL persistence when used with the service-role key. |
 | `SUPABASE_SERVICE_ROLE_KEY` | No | Server-only key used by the API routes to access the `workflow_requests` table. |
 | `GEMINI_API_KEY` | No | Server-only Gemini API key for structured request extraction. |
 | `GEMINI_MODEL` | No | Gemini model name; defaults to `gemini-2.5-flash`. |
 
-If the Supabase values are absent, the dashboard reports **In-memory demo** and state resets when the server restarts or scales. If the Gemini key is absent, users can still create requests manually and extraction is clearly disabled.
+By default, the dashboard reports **In-memory demo** and state resets when the server restarts or scales. Supabase is used only when explicitly selected and configured. If the Gemini key is absent, users can still create requests manually and extraction is clearly disabled.
 
 ## Workflow rules
 
@@ -79,7 +80,7 @@ Set the Supabase and Gemini values in the host's environment settings if you wan
 
 ## Design decisions
 
-- The PRD allows an in-memory store and says local setup should not require extra infrastructure. The repository therefore has a memory fallback, while a Supabase REST adapter uses the same request shape when server credentials are configured.
+- The PRD allows an in-memory store and says local setup should not require extra infrastructure. The repository defaults to memory, while the optional Supabase adapter uses the same request shape when explicitly selected and configured.
 - Workflow transition rules are centralized in `src/lib/workflow.ts` and called from the service layer, not just hidden in the UI.
 - Gemini output is requested in JSON form and parsed again with Zod before it reaches the client. The client never receives the API key.
 - Demo personas make the role flows easy to show; they are explicitly documented as a simulation rather than authentication.

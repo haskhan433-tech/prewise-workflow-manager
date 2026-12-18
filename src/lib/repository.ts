@@ -17,7 +17,9 @@ type RequestRow = {
 
 const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, '');
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const isSupabaseConfigured = Boolean(supabaseUrl && supabaseServiceKey);
+// Keep the assessment demo usable without external infrastructure. Persistence
+// is an explicit deployment choice so incomplete integrations cannot block it.
+const isSupabaseConfigured = process.env.STORAGE_DRIVER === 'supabase' && Boolean(supabaseUrl && supabaseServiceKey);
 let seedPromise: Promise<void> | undefined;
 
 function toRow(request: WorkflowRequest): RequestRow {
